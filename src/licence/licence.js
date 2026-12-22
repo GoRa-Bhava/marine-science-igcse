@@ -7,10 +7,19 @@
  * "locked") on any failure. The licence key never leaves the device except in the
  * body of a POST to api.lemonsqueezy.com.
  */
-import { LICENCE_CONFIG, OWNER_KEY_SHA256 } from "./config.js";
+import { LICENCE_CONFIG, OWNER_KEY_SHA256, LICENSE_API_BASE, LS_SUNSET } from "./config.js";
 
-const LS_BASE = "https://api.lemonsqueezy.com/v1/licenses";
-export const GRACE_MS = 30 * 24 * 60 * 60 * 1000; // 30-day offline grace
+// Kept only as a soft "last checked a while ago" hint (graceExpired). It no
+// longer locks anything: a device that has been unlocked stays unlocked, and
+// only an explicit server answer that the key is dead can lock it (see below).
+export const GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+
+// After LS shuts down (LS_SUNSET), while the base still points at Lemon Squeezy,
+// make no LS calls at all — the stored entitlement stands. If the base has been
+// repointed at our own service, calls carry on as normal.
+const baseIsLemonSqueezy = () => /lemonsqueezy\.com/i.test(LICENSE_API_BASE);
+const lsCallsBlocked = (now = Date.now()) => baseIsLemonSqueezy() && now >= Date.parse(LS_SUNSET);
+const SUNSET_MSG = "We're moving to a new payment provider. If you bought before April 2027 and need to unlock a new device, email support@wildcateducation.co.uk and we'll sort it out.";
 
 /* ---- Owner comp access ---------------------------------------------------
  * A key whose SHA-256 matches config.OWNER_KEY_SHA256 unlocks the whole app on
@@ -35,6 +44,8 @@ function ownerEntitlement(key) {
     status: "active",
     valid: true,
     owner: true,
+    expiresAt: null,
+    firstActivatedAt: Date.now(),
     lastValidatedAt: Date.now(),
   };
 }
@@ -51,12 +62,14 @@ export function tierForVariant(variantId, variantName) {
 }
 
 // The single source of truth for the gate. Unit 1 is free forever; everything
-// else needs a valid entitlement that is either freshly validated or still inside
-// the offline grace window.
+// else needs a valid entitlement. Once unlocked, a lifetime licence stays
+// unlocked — no offline-grace lock. Only two things lock it: `valid:false` (set
+// solely by an explicit server disabled/expired answer, see validate), or a
+// school licence whose stored expiry the device clock has passed.
 export function isEntitled(entitlement, now = Date.now()) {
   if (!entitlement || !entitlement.key || !entitlement.valid) return false;
-  const last = entitlement.lastValidatedAt || 0;
-  return now - last <= GRACE_MS;
+  if (entitlement.expiresAt) return now < Date.parse(entitlement.expiresAt);
+  return true;
 }
 export function isUnlocked(unitId, entitlement, now = Date.now()) {
   return Number(unitId) === 1 || isEntitled(entitlement, now);
@@ -72,7 +85,7 @@ export function graceExpired(entitlement, now = Date.now()) {
 
 async function lsPost(path, params) {
   const body = new URLSearchParams(params).toString();
-  const res = await fetch(`${LS_BASE}/${path}`, {
+  const res = await fetch(`${LICENSE_API_BASE}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body,
@@ -95,15 +108,20 @@ function entitlementFrom(json, key, instanceId) {
     variantName: variantName || null,
     status,
     valid: true,
+    // School licences carry an expiry; lifetime licences have none (null).
+    expiresAt: (json.license_key && json.license_key.expires_at) || null,
+    firstActivatedAt: Date.now(),
     lastValidatedAt: Date.now(),
   };
 }
 
 // Activate a key on this device. Returns { ok, entitlement } or { ok:false, error, code }.
-export async function activate(key, deviceId) {
+export async function activate(key, deviceId, now = Date.now()) {
   const k = String(key || "").trim();
   if (!k) return { ok: false, error: "Enter your licence key." };
   if (await isOwnerKey(k)) return { ok: true, entitlement: ownerEntitlement(k) };
+  // LS is gone and the base still points at it: never call it; point people at support.
+  if (lsCallsBlocked(now)) return { ok: false, error: SUNSET_MSG, code: "sunset" };
   try {
     const { ok, json } = await lsPost("activate", { license_key: k, instance_name: deviceId || "device" });
     if (ok && json.activated) {
@@ -121,29 +139,38 @@ export async function activate(key, deviceId) {
 // Re-validate a stored entitlement. On a reachable server this refreshes validity
 // (a refunded/disabled key comes back invalid → re-lock). On a network failure it
 // returns { offline:true } and the caller keeps the cached entitlement.
-export async function validate(entitlement) {
+export async function validate(entitlement, now = Date.now()) {
   if (!entitlement || !entitlement.key) return { ok: false };
   // Owner comp entitlement: never hits LS, never re-locks on reload.
   if (entitlement.owner) {
-    return { ok: true, entitlement: { ...entitlement, valid: true, lastValidatedAt: Date.now() } };
+    return { ok: true, entitlement: { ...entitlement, valid: true, lastValidatedAt: now } };
   }
+  // After the sunset (base still LS): make no call; the stored entitlement stands.
+  if (lsCallsBlocked(now)) return { ok: false };
   try {
     const params = { license_key: entitlement.key };
     if (entitlement.instanceId) params.instance_id = entitlement.instanceId;
     const { ok, json } = await lsPost("validate", params);
-    if (!ok && json && json.error == null) return { offline: false, ok: false };
-    const valid = !!json.valid;
+    // Any non-OK HTTP (4xx/5xx, error page) keeps the cached entitlement — never
+    // locks. Only a clean 200 answer is trusted to change state.
+    if (!ok) return { offline: true };
+    // Lock ONLY on an explicit "the key is dead" answer: valid:false with a
+    // licence status of disabled or expired (e.g. a refund). Any other
+    // valid:false (ambiguous, transient) leaves the device unlocked.
+    const status = (json.license_key && json.license_key.status) || entitlement.status;
+    const dead = json.valid === false && (status === "disabled" || status === "expired");
     const meta = json.meta || {};
     return {
       ok: true,
       entitlement: {
         ...entitlement,
-        valid,
-        status: (json.license_key && json.license_key.status) || entitlement.status,
+        valid: !dead,
+        status,
         tier: tierForVariant(meta.variant_id, meta.variant_name) || entitlement.tier,
-        maxProfiles: valid ? maxProfilesForVariant(meta.variant_id, meta.variant_name) : 1,
+        maxProfiles: dead ? 1 : maxProfilesForVariant(meta.variant_id, meta.variant_name),
         variantName: meta.variant_name || entitlement.variantName,
-        lastValidatedAt: Date.now(),
+        expiresAt: (json.license_key && json.license_key.expires_at) || entitlement.expiresAt || null,
+        lastValidatedAt: now,
       },
     };
   } catch (e) {
@@ -153,8 +180,9 @@ export async function validate(entitlement) {
 
 // Deactivate this device ("Remove this device"). Clears the local entitlement
 // regardless of the server result so a stuck key can always be removed locally.
-export async function deactivate(entitlement) {
+export async function deactivate(entitlement, now = Date.now()) {
   if (!entitlement || !entitlement.key || !entitlement.instanceId) return { ok: true };
+  if (lsCallsBlocked(now)) return { ok: true }; // LS gone: clear locally, no call
   try {
     await lsPost("deactivate", { license_key: entitlement.key, instance_id: entitlement.instanceId });
   } catch (e) { /* best-effort; still clear locally */ }

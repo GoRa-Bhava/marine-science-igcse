@@ -456,7 +456,9 @@ class ProgressStore {
       meta: await this.backend.get("kv", "meta"),
       items: await this.backend.getAll("items"),
       sections: await this.backend.getAll("sections"),
-      kv: await this.backend.getAll("kv"),
+      // Never export deviceSettings: it holds the licence entitlement, which is
+      // device-bound and must not be copyable to another device via a backup.
+      kv: (await this.backend.getAll("kv")).filter((r) => r.id !== "deviceSettings"),
     }), { schemaVersion: SCHEMA_VERSION, exportedAt: now(), meta: this.meta, items: [], sections: [], kv: [] });
   }
 
@@ -469,6 +471,8 @@ class ProgressStore {
       if (!merge) for (const s of STORES) await this.backend.clear(s);
       const mergeRec = async (store, rec) => {
         if (!rec || rec.id == null) return;
+        if (rec.id === "deviceSettings") return; // never import a licence from a backup
+
         if (merge) { const ex = await this.backend.get(store, rec.id); if (ex && (ex.updatedAt || 0) >= (rec.updatedAt || 0)) return; }
         await this.backend.put(store, rec); imported++;
       };
