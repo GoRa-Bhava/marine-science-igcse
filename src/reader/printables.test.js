@@ -8,8 +8,8 @@ import {
 
 const SET_URL = "https://wildcateducation.lemonsqueezy.com/checkout/buy/printables-addon";
 
-test("with the add-on link empty and the app activated, no £20 button renders (hidden, not broken)", () => {
-  assert.equal(PRINTABLES_ADDON_URL, "", "ships empty until the owner pastes the checkout link");
+test("the add-on link ships set to the live Stripe checkout; an empty arg still hides the button", () => {
+  assert.match(PRINTABLES_ADDON_URL, /^https:\/\/buy\.stripe\.com\//, "ships the live Stripe add-on checkout");
   const o = bundleOffer({ activated: true, addonUrl: "" });
   assert.equal(o.kind, "none", "no bundle button at all while the add-on link is unset");
   assert.equal(o.url, undefined);

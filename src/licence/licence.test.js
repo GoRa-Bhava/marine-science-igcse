@@ -90,22 +90,23 @@ test("validate uses LICENSE_API_BASE for the request URL", async () => {
   } finally { m.restore(); }
 });
 
-test("validate: after the sunset, no fetch happens and the entitlement stands", async () => {
-  const m = mockFetch(async () => { throw new Error("should not be called"); });
+// Once LICENSE_API_BASE points at our own service (not Lemon Squeezy) the LS
+// sunset guard is inert: the old sunset date no longer blocks calls.
+test("validate: the old LS sunset date no longer blocks a call (base is our own service)", async () => {
+  const m = mockFetch(async () => jsonRes(200, { valid: true }));
   try {
-    const r = await validate(fresh(), AFTER_SUNSET);
-    assert.equal(m.calls.length, 0, "no LS call after sunset");
-    assert.equal(r.ok, false, "caller keeps cached entitlement");
+    await validate(fresh(), AFTER_SUNSET);
+    assert.equal(m.calls.length, 1, "a normal call is made even after the old sunset date");
+    assert.ok(m.calls[0].startsWith(LICENSE_API_BASE), `called ${m.calls[0]}`);
   } finally { m.restore(); }
 });
 
-test("activate: after the sunset, shows the support message and makes no LS call", async () => {
-  const m = mockFetch(async () => { throw new Error("should not be called"); });
+test("activate: the old LS sunset date no longer blocks activation (base is our own service)", async () => {
+  const m = mockFetch(async () => jsonRes(200, { activated: true, license_key: { status: "active" }, instance: { id: "x" }, meta: { variant_id: 2217452, variant_name: "Single" } }));
   try {
     const r = await activate("NOT-OWNER-KEY", "device", AFTER_SUNSET);
-    assert.equal(m.calls.length, 0, "no LS call after sunset");
-    assert.equal(r.ok, false);
-    assert.equal(r.code, "sunset");
-    assert.match(r.error, /new payment provider/i);
+    assert.equal(m.calls.length, 1, "activation calls the service after the old sunset date");
+    assert.ok(m.calls[0].startsWith(LICENSE_API_BASE));
+    assert.notEqual(r.code, "sunset", "no sunset short-circuit once off Lemon Squeezy");
   } finally { m.restore(); }
 });
