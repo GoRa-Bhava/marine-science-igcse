@@ -19,13 +19,17 @@
 // activate/validate/deactivate calls all read it. LS_SUNSET is the date the
 // Lemon Squeezy API disappears: on or after it, while this base still points at
 // LS, the app makes no LS calls at all (see licence.js).
-export const LICENSE_API_BASE = "https://api.lemonsqueezy.com/v1/licenses";
+// Live: points at our own Stripe-backed licence service (wildcat-licence) on
+// Cloudflare. The service speaks the LS-compatible activate/validate/deactivate
+// shape, so nothing else in licence.js changes. LS_SUNSET is now inert (the base
+// is no longer Lemon Squeezy) but kept as a dormant safety.
+export const LICENSE_API_BASE = "https://wildcat-licence-production.mywildcateducation.workers.dev/v1/licenses";
 export const LS_SUNSET = "2027-04-01T00:00:00Z";
 
 export const LICENCE_CONFIG = {
   storeDomain: "wildcateducation.lemonsqueezy.com",
-  checkoutUrlSingle: "https://wildcateducation.lemonsqueezy.com/checkout/buy/93e672c7-0a58-4034-96d8-fe2f4e05ce67",
-  checkoutUrlFamily: "https://wildcateducation.lemonsqueezy.com/checkout/buy/725e4f77-569e-4271-b4f5-4e4267843d67",
+  checkoutUrlSingle: "https://buy.stripe.com/00wcN59PgbTU0NmaURcIE07",
+  checkoutUrlFamily: "https://buy.stripe.com/9B600j3qS7DE8fOfb7cIE0a",
   variantIdSingle: "2217452",
   variantIdFamily: "2217451",
   supportEmail: "support@wildcateducation.co.uk", // shown on activation-limit errors

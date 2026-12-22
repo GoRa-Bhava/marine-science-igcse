@@ -7,10 +7,10 @@
 // in the app the bundle is only ever the £20 add-on (or the unlock-first CTA).
 export const PRINTABLES_PAGE = "https://www.wildcateducation.co.uk/printables.html";
 
-// The £20 add-on checkout (printables bought together with the app). Don pastes
-// the Lemon Squeezy checkout link here. WHILE IT IS EMPTY, every £20 button and
-// the post-activation offer card are hidden (not broken): see the helpers below.
-export const PRINTABLES_ADDON_URL = "";
+// The £20 add-on checkout (printables bought together with the app) — the live
+// Stripe Payment Link. WHILE IT IS EMPTY, every £20 button and the
+// post-activation offer card are hidden (not broken): see the helpers below.
+export const PRINTABLES_ADDON_URL = "https://buy.stripe.com/5kQ5kDgdEf662Vufb7cIE08";
 
 // The free sheets, hosted on the website. They open in a NEW TAB and are never
 // precached by the service worker — they live on a different origin from the app
