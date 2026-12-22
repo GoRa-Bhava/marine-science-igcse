@@ -162,6 +162,20 @@ test("deviceSettings are shared and separate from per-profile settings (entitlem
   assert.notEqual((await s.getSettings()).examDate, "2026-06-01", "examDate is per profile");
 });
 
+test("the licence entitlement is never exported, nor adopted from, a backup", async () => {
+  const s = createMemoryStore();
+  await s.ready();
+  await s.putDeviceSettings({ entitlement: { key: "K", valid: true, maxProfiles: 3, tier: "family" } });
+  const dump = await s.exportAll();
+  assert.ok(!dump.kv.some((r) => r.id === "deviceSettings"), "deviceSettings (entitlement) is not in the backup");
+
+  // A hand-crafted backup carrying a licence must not unlock a fresh device.
+  const s2 = createMemoryStore();
+  await s2.ready();
+  await s2.importAll({ kv: [{ id: "deviceSettings", entitlement: { key: "K", valid: true, maxProfiles: 3 } }] }, { merge: false });
+  assert.ok(!(await s2.getDeviceSettings()).entitlement, "a backup cannot plant an entitlement");
+});
+
 /* ---- migration ---- */
 
 test("v1 → v2 migration folds an existing single-learner store into a default profile (lossless)", async () => {

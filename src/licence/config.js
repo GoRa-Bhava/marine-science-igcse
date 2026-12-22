@@ -14,6 +14,14 @@
  * checkout URLs (the test URLs be005b8b…/62c04385… opened the test checkout).
  * If LS reissues any of these again, update the four fields below.
  */
+// The licence API base. One constant so a replacement service (our own Stripe-
+// backed licence service) is switched in by changing this single value — the
+// activate/validate/deactivate calls all read it. LS_SUNSET is the date the
+// Lemon Squeezy API disappears: on or after it, while this base still points at
+// LS, the app makes no LS calls at all (see licence.js).
+export const LICENSE_API_BASE = "https://api.lemonsqueezy.com/v1/licenses";
+export const LS_SUNSET = "2027-04-01T00:00:00Z";
+
 export const LICENCE_CONFIG = {
   storeDomain: "wildcateducation.lemonsqueezy.com",
   checkoutUrlSingle: "https://wildcateducation.lemonsqueezy.com/checkout/buy/93e672c7-0a58-4034-96d8-fe2f4e05ce67",
